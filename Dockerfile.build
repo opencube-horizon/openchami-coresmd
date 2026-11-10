@@ -31,7 +31,7 @@ RUN go install github.com/coredhcp/coredhcp/cmds/coredhcp-generator@v0.0.0-20250
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH make binaries VERSION="$VERSION" TAG="$TAG" BRANCH="$BRANCH" BUILD="$BUILD" GITSTATE=unknown
 
 # Stage 2: Runtime image
-FROM docker.io/library/alpine:3.23
+FROM docker.io/library/alpine:3.23 AS runtime-base
 
 # Include curl and tini in the final image
 RUN set -ex \
@@ -41,14 +41,18 @@ RUN set -ex \
     && rm -rf /tmp/*
 
 # Download the latest ipxe binaries
+FROM --platform=$BUILDPLATFORM docker.io/library/alpine:3.23 AS boot-assets
+RUN apk add --no-cache curl jq
 RUN set -ex \
     && mkdir -p /tftpboot \
-    && latest_release_url=$(curl -s https://api.github.com/repos/OpenCHAMI/ipxe-binaries/releases/latest | jq -r '.assets[] | select(.name == "ipxe.tar.gz") | .browser_download_url') \
-    && curl -L $latest_release_url -o /tmp/ipxe.tar.gz \
+    && latest_release_url=$(curl --fail --retry 3 -sS https://api.github.com/repos/OpenCHAMI/ipxe-binaries/releases/latest | jq -er '.assets[] | select(.name == "ipxe.tar.gz") | .browser_download_url') \
+    && curl --fail --retry 3 -L "$latest_release_url" -o /tmp/ipxe.tar.gz \
     && tar -xzvf /tmp/ipxe.tar.gz -C /tftpboot \
     && rm /tmp/ipxe.tar.gz
 
 # Copy binaries from builder
+FROM runtime-base AS runtime
+COPY --from=boot-assets /tftpboot /tftpboot
 COPY --from=builder /build/coredhcp /coredhcp
 COPY --from=builder /build/coredns /coredns
 
