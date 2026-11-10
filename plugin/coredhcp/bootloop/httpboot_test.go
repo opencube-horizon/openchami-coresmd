@@ -9,7 +9,9 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/coredhcp/coredhcp/plugins/allocators/bitmap"
 	"github.com/insomniacslk/dhcp/dhcpv4"
 	"github.com/insomniacslk/dhcp/iana"
 )
@@ -64,12 +66,26 @@ func TestHTTPBoot_initial_boot_selection(t *testing.T) {
 			}
 			req.Options.Update(dhcpv4.OptClassIdentifier(tt.classID))
 			req.Options.Update(dhcpv4.OptClientArch(tt.arch))
-			resp := &dhcpv4.DHCPv4{Options: dhcpv4.Options{}}
+			resp := &dhcpv4.DHCPv4{ServerIPAddr: net.ParseIP("192.0.2.1"), Options: dhcpv4.Options{}}
+			allocator, err := bitmap.NewIPv4Allocator(net.ParseIP("192.0.2.10"), net.ParseIP("192.0.2.20"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			db := openTestDB(t)
+			t.Cleanup(func() {
+				if err := db.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			state := PluginState{Recordsv4: make(map[string]*Record), LeaseTime: time.Minute, leasedb: db, allocator: allocator}
 
 			// When
-			got := serveInitialBoot(req, resp)
+			got, stop := state.Handler4(req, resp)
 
 			// Then
+			if !stop || got == nil {
+				t.Fatal("bootloop did not return a response and stop the handler chain")
+			}
 			if bootFile := string(got.Options.Get(dhcpv4.OptionBootfileName)); bootFile != tt.wantBootFile {
 				t.Fatalf("boot filename = %q, want %q", bootFile, tt.wantBootFile)
 			}
@@ -78,6 +94,9 @@ func TestHTTPBoot_initial_boot_selection(t *testing.T) {
 			}
 			if tt.wantLogPhrase != "" && !strings.Contains(logs.String(), tt.wantLogPhrase) {
 				t.Fatalf("logs = %q, want phrase %q", logs.String(), tt.wantLogPhrase)
+			}
+			if tt.wantLogPhrase != "" && !strings.Contains(logs.String(), "level=warning") {
+				t.Fatalf("expected warning level in logs: %s", logs.String())
 			}
 		})
 	}
