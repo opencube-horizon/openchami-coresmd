@@ -3,7 +3,14 @@
 # SPDX-License-Identifier: MIT
 
 # Stage 1: Build the binaries
-FROM docker.io/library/golang:alpine AS builder
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:alpine AS builder
+
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=unknown
+ARG TAG=unknown
+ARG BRANCH=unknown
+ARG BUILD=unknown
 
 # Install build dependencies
 RUN apk add --no-cache git make
@@ -20,8 +27,8 @@ ENV CGO_ENABLED=0
 COPY . .
 
 # Install coredhcp-generator and build binaries using the Makefile
-RUN go install github.com/coredhcp/coredhcp/cmds/coredhcp-generator@latest
-RUN make binaries
+RUN go install github.com/coredhcp/coredhcp/cmds/coredhcp-generator@v0.0.0-20250927164030-d2ed887fca9b
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH make binaries VERSION="$VERSION" TAG="$TAG" BRANCH="$BRANCH" BUILD="$BUILD" GITSTATE=unknown
 
 # Stage 2: Runtime image
 FROM docker.io/chainguard/wolfi-base:latest

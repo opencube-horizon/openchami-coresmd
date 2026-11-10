@@ -41,8 +41,12 @@ NAME          ?= coresmd
 IMPORT        := github.com/openchami/$(NAME)
 CONTAINER_TAG ?= latest
 FQCN          := ghcr.io/openchami/$(NAME):$(CONTAINER_TAG)
+REGISTRY      ?= localhost:5001
+PLATFORM      ?= linux/amd64,linux/arm64
+BUILDX_BUILDER ?= ocb-local
+PUBLISH_IMAGE = $(REGISTRY)/openchami/$(NAME):$(TAG)
 VERSION       ?= $(shell $(GIT) describe --tags --always --dirty --broken --abbrev=0)
-TAG           ?= $(shell $(GIT) describe --tags --always --abbrev=0)
+TAG           ?= $(shell $(GIT) describe --tags --always)
 BRANCH        ?= $(shell $(GIT) branch --show-current)
 BUILD         ?= $(shell $(GIT) rev-parse HEAD)
 GOVER         := $(shell $(GO) env GOVERSION)
@@ -97,6 +101,17 @@ ifeq ($(CONTAINER_PROG),)
 	$(error specified container command ($(CONTAINER_PROG)) not found)
 endif
 	$(CONTAINER_PROG) build -t $(FQCN) -f Dockerfile.build .
+
+.PHONY: publish
+publish: ## Build and publish multi-arch image to REGISTRY (default: localhost:5001)
+ifeq ($(CONTAINER_PROG),)
+	$(error specified container command ($(CONTAINER_PROG)) not found)
+endif
+	$(CONTAINER_PROG) buildx build --builder $(BUILDX_BUILDER) --platform $(PLATFORM) \
+		--build-arg VERSION=$(VERSION) --build-arg TAG=$(TAG) \
+		--build-arg BRANCH=$(BRANCH) --build-arg BUILD=$(BUILD) \
+		-t $(PUBLISH_IMAGE) --push -f Dockerfile.build .
+	@echo "Pushed $(PUBLISH_IMAGE)"
 
 .PHONY: help
 help: ## Show this help
