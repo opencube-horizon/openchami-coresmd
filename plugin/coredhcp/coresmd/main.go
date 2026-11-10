@@ -46,6 +46,7 @@ type Config struct {
 	ruleLog       string                // rule_log
 	rules         []rule.Rule           // rule
 	subnetContext *subnet.SubnetContext // auto-built from rule subnet: match keys
+	subnetOptions []SubnetOptions       // subnets
 }
 
 func (c Config) String() string {
@@ -347,6 +348,13 @@ func parseConfig(argv ...string) (cfg Config, errs []error) {
 			cfg.rules = append(cfg.rules, rule)
 		case "http_boot_uri":
 			cfg.httpBootURI = strings.Trim(opt[1], `"'`)
+		case "subnets":
+			parsed, err := parseSubnetOptions(opt[1])
+			if err != nil {
+				errs = append(errs, fmt.Errorf("non-comment arg %d: %s: %w", idx, opt[0], err))
+				continue
+			}
+			cfg.subnetOptions = parsed
 		default:
 			errs = append(errs, fmt.Errorf("non-comment arg %d: unknown config key '%s' (skipping)", idx, opt[0]))
 			continue
@@ -480,6 +488,7 @@ func Handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) {
 		log.Debugf("DHCP request dropped due to ignore rule for %s", ifaceInfo.MAC)
 		return nil, true
 	}
+	applySubnetOptions(req, resp, globalConfig.subnetOptions)
 
 	// Set root path to this server's IP
 	resp.Options.Update(dhcpv4.OptRootPath(resp.ServerIPAddr.String()))
