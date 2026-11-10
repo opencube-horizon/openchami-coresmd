@@ -31,7 +31,7 @@ RUN go install github.com/coredhcp/coredhcp/cmds/coredhcp-generator@v0.0.0-20250
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH make binaries VERSION="$VERSION" TAG="$TAG" BRANCH="$BRANCH" BUILD="$BUILD" GITSTATE=unknown
 
 # Stage 2: Runtime image
-FROM docker.io/chainguard/wolfi-base:latest
+FROM docker.io/library/alpine:3.23
 
 # Include curl and tini in the final image
 RUN set -ex \
