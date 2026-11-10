@@ -445,6 +445,9 @@ func (c *Config) validate() (warns []string, errs []error) {
 func Handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) {
 	log.Debugf("HANDLER CALLED ON MESSAGE TYPE: req(%s), resp(%s)", req.MessageType(), resp.MessageType())
 	debug.DebugRequest(log, req)
+	// Unknown MACs fall through to bootloop before SMD lookup succeeds. They
+	// still need the same relay-specific network options as discovered clients.
+	applySubnetOptions(req, resp, globalConfig.subnetOptions)
 
 	// Make sure cache doesn't get updated while reading
 	(*smdCache).Mutex.RLock()

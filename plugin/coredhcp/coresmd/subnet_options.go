@@ -64,7 +64,7 @@ func parseSubnetOptions(raw string) ([]SubnetOptions, error) {
 
 func applySubnetOptions(req, resp *dhcpv4.DHCPv4, options []SubnetOptions) {
 	selectionIP := req.GatewayIPAddr
-	if selectionIP.IsUnspecified() {
+	if len(selectionIP) == 0 || selectionIP.IsUnspecified() {
 		selectionIP = resp.ServerIPAddr
 	}
 	for _, configured := range options {

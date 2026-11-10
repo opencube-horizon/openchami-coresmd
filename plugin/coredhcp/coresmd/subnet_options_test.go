@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/insomniacslk/dhcp/dhcpv4"
+	"github.com/openchami/coresmd/internal/cache"
 )
 
 func TestSubnetOptions_selects_by_request_path(t *testing.T) {
@@ -87,5 +88,30 @@ func TestSubnetOptions_parse_from_config(t *testing.T) {
 	}
 	if len(cfg.subnetOptions) != 1 {
 		t.Fatalf("subnet options count = %d, want 1", len(cfg.subnetOptions))
+	}
+}
+
+func TestSubnetOptions_unknown_MAC_falls_through_with_relay_options(t *testing.T) {
+	// Given
+	previousConfig, previousCache := globalConfig, smdCache
+	t.Cleanup(func() { globalConfig, smdCache = previousConfig, previousCache })
+	options, err := parseSubnetOptions("172.109.0.0/24:router=172.109.0.1,netmask=255.255.255.0,dns=172.109.0.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	globalConfig = Config{subnetOptions: options}
+	smdCache = &cache.Cache{}
+	req := &dhcpv4.DHCPv4{ClientHWAddr: net.HardwareAddr{0, 1, 2, 3, 4, 5}, GatewayIPAddr: net.ParseIP("172.109.0.1"), Options: dhcpv4.Options{}}
+	resp := &dhcpv4.DHCPv4{ServerIPAddr: net.ParseIP("172.110.0.10"), Options: dhcpv4.Options{}}
+
+	// When
+	got, stop := Handler4(req, resp)
+
+	// Then
+	if stop || got == nil {
+		t.Fatal("unknown MAC did not fall through to bootloop")
+	}
+	if routers := dhcpv4.GetIPs(dhcpv4.OptionRouter, got.Options); len(routers) != 1 || !routers[0].Equal(net.ParseIP("172.109.0.1")) {
+		t.Fatalf("relay options missing on fall-through response: %v", routers)
 	}
 }
