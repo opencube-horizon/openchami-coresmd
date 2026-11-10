@@ -50,11 +50,12 @@ type PluginState struct {
 
 type Config struct {
 	// Parsed from configuration file
-	leaseFile  string         // lease_file
-	leaseTime  *time.Duration // lease_time
-	ipv4Start  *net.IP        // ipv4_start (legacy single pool)
-	ipv4End    *net.IP        // ipv4_end (legacy single pool)
-	scriptPath string         // script_path
+	leaseFile   string         // lease_file
+	leaseTime   *time.Duration // lease_time
+	ipv4Start   *net.IP        // ipv4_start (legacy single pool)
+	ipv4End     *net.IP        // ipv4_end (legacy single pool)
+	scriptPath  string         // script_path
+	httpBootURI string         // http_boot_uri (supports {arch} placeholder)
 
 	// Subnet-aware pools
 	subnetPools map[string]*SubnetPoolConfig // subnet_pool configurations
@@ -271,6 +272,8 @@ func parseConfig(argv ...string) (cfg Config, errs []error) {
 			} else {
 				cfg.scriptPath = scriptPath
 			}
+		case "http_boot_uri":
+			cfg.httpBootURI = strings.Trim(opt[1], `"'`)
 		case "lease_time":
 			if leaseTime, err := time.ParseDuration(opt[1]); err != nil {
 				errs = append(errs, fmt.Errorf("non-comment arg %d: %s: invalid duration '%s' (skipping)", idx, opt[0], opt[1]))
@@ -474,12 +477,16 @@ func (p *PluginState) Handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) 
 
 		if string(cinfo) != "iPXE" {
 			// BOOT STAGE 1: Send iPXE bootloader over TFTP
-			resp, _ = ipxe.ServeIPXEBootloader(log, req, resp)
+			resp = serveInitialBoot(req, resp)
 		}
 	} else {
 		if string(cinfo) == "iPXE" {
 			// BOOT STAGE 2: Send URL to BSS boot script
 			resp.Options.Update(dhcpv4.OptBootFileName(globalConfig.scriptPath))
+			resp.YourIPAddr = record.IP
+			resp.Options.Update(dhcpv4.OptIPAddressLeaseTime(p.LeaseTime.Round(time.Second)))
+		} else if ipxe.IsHTTPBootClient(req) {
+			resp = serveInitialBoot(req, resp)
 			resp.YourIPAddr = record.IP
 			resp.Options.Update(dhcpv4.OptIPAddressLeaseTime(p.LeaseTime.Round(time.Second)))
 		} else {
@@ -526,4 +533,18 @@ func (p *PluginState) Handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) 
 
 	debug.DebugResponse(log, resp)
 	return resp, true
+}
+
+func serveInitialBoot(req, resp *dhcpv4.DHCPv4) *dhcpv4.DHCPv4 {
+	if ipxe.IsHTTPBootClient(req) {
+		if globalConfig.httpBootURI == "" {
+			log.WithField("mac", req.ClientHWAddr).Warn("HTTP Boot client requested boot configuration but http_boot_uri is unset")
+			return resp
+		}
+		resp, _ = ipxe.ServeHTTPBoot(log, req, resp, globalConfig.httpBootURI)
+		return resp
+	}
+
+	resp, _ = ipxe.ServeIPXEBootloader(log, req, resp)
+	return resp
 }
