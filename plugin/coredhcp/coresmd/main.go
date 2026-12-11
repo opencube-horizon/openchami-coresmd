@@ -34,25 +34,28 @@ import (
 
 type Config struct {
 	// Parsed from configuration file
-	svcBaseURI    *url.URL              // svc_base_uri
-	ipxeURI       *url.URL              // ipxe_uri
-	ztpBoots      []ztpBoot             // ordered ztp_user_class mappings (DHCPv4)
-	caCert        string                // ca_cert
-	cacheValid    *time.Duration        // cache_valid
-	leaseTime     *time.Duration        // lease_time
-	singlePort    bool                  // single_port
-	tftpDir       string                // tftp_dir
-	tftpPort      int                   // tftp_port
-	domain        string                // domain
-	ruleLog       string                // rule_log
+	svcBaseURI    *url.URL // svc_base_uri
+	ipxeURI       *url.URL // ipxe_uri
+	httpBootURI   string
+	ztpBoots      []ztpBoot      // ordered ztp_user_class mappings (DHCPv4)
+	caCert        string         // ca_cert
+	cacheValid    *time.Duration // cache_valid
+	leaseTime     *time.Duration // lease_time
+	singlePort    bool           // single_port
+	tftpDir       string         // tftp_dir
+	tftpPort      int            // tftp_port
+	domain        string         // domain
+	ruleLog       string         // rule_log
+	dropUnknown   bool
 	rules         []rule.Rule           // rule
 	subnetContext *subnet.SubnetContext // auto-built from rule subnet: match keys
 }
 
 func (c Config) String() string {
-	cfgStr := fmt.Sprintf("svc_base_uri=%s ipxe_uri=%s ca_cert=%s cache_valid=%s lease_time=%s single_port=%v tftp_dir=%s tftp_port=%d domain=%s rule_log=%s",
+	cfgStr := fmt.Sprintf("svc_base_uri=%s ipxe_uri=%s http_boot_uri=%s ca_cert=%s cache_valid=%s lease_time=%s single_port=%v tftp_dir=%s tftp_port=%d domain=%s rule_log=%s drop_unknown=%v",
 		c.svcBaseURI,
 		c.ipxeURI,
+		c.httpBootURI,
 		c.caCert,
 		c.cacheValid,
 		c.leaseTime,
@@ -61,6 +64,7 @@ func (c Config) String() string {
 		c.tftpPort,
 		c.domain,
 		c.ruleLog,
+		c.dropUnknown,
 	)
 	for _, rule := range c.rules {
 		cfgStr += fmt.Sprintf(" rule=%s", rule)
@@ -263,6 +267,8 @@ func parseConfig(argv ...string) (cfg Config, errs []error) {
 			if err := cfg.addZTPMapping(opt[1]); err != nil {
 				errs = append(errs, fmt.Errorf("non-comment arg %d: invalid ztp_user_class: %w", idx, err))
 			}
+		case "http_boot_uri":
+			cfg.httpBootURI = strings.Trim(opt[1], `"'`)
 		case "ca_cert":
 			// Simply set if nonempty when trimmed. Checking happens later.
 			caCertPath := strings.Trim(opt[1], `"'`)
@@ -289,6 +295,13 @@ func parseConfig(argv ...string) (cfg Config, errs []error) {
 				continue
 			} else {
 				cfg.singlePort = singlePort
+			}
+		case "drop_unknown":
+			if dropUnknown, err := strconv.ParseBool(opt[1]); err != nil {
+				errs = append(errs, fmt.Errorf("non-comment arg %d: %s: invalid value '%s': %w", idx, opt[0], opt[1], err))
+				continue
+			} else {
+				cfg.dropUnknown = dropUnknown
 			}
 		case "tftp_dir":
 			tftpDir := strings.Trim(opt[1], `'"`)
@@ -466,12 +479,18 @@ func Handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) {
 		ifaceInfo, err = iface.LookupMACWithSubnet(log, hwAddr, giaddr, smdCache, globalConfig.subnetContext)
 		if err != nil {
 			log.Errorf("subnet-aware IP lookup failed for MAC %s (giaddr=%s): %v", hwAddr, giaddr, err)
+			if globalConfig.dropUnknown {
+				return nil, true
+			}
 			return resp, false
 		}
 	} else {
 		ifaceInfo, err = iface.LookupMAC(log, hwAddr, smdCache)
 		if err != nil {
 			log.Errorf("IP lookup failed: %v", err)
+			if globalConfig.dropUnknown {
+				return nil, true
+			}
 			return resp, false
 		}
 	}
@@ -523,7 +542,20 @@ func Handler4(req, resp *dhcpv4.DHCPv4) (*dhcpv4.DHCPv4, bool) {
 		// The full response summary would include the provisioning URL.
 		log.Debug("selected DHCPv4 ZTP boot URL")
 		return resp, true
-	} else if !slices.Contains(classes, "iPXE") {
+	}
+
+	component := smdCache.Components[ifaceInfo.CompID]
+	if ipxe.IsHTTPBootClient(req) {
+		if (component.BootTransport == "" || component.BootTransport == "http") && globalConfig.httpBootURI != "" {
+			return ipxe.ServeHTTPBoot(log, req, resp, globalConfig.httpBootURI)
+		}
+		return nil, true
+	}
+	if component.BootTransport != "" && component.BootTransport != "tftp" {
+		return nil, true
+	}
+
+	if !slices.Contains(classes, "iPXE") {
 		// BOOT STAGE 1: Send iPXE bootloader over TFTP
 		resp, _ = ipxe.ServeIPXEBootloader(log, req, resp)
 	} else {
@@ -555,6 +587,9 @@ func Handler6(req, resp dhcpv6.DHCPv6) (dhcpv6.DHCPv6, bool) {
 	ifaceInfo, err := iface.LookupMAC(log, macStr, smdCache)
 	if err != nil {
 		log.Errorf("IP lookup failed: %v", err)
+		if globalConfig.dropUnknown {
+			return nil, true
+		}
 		return resp, false
 	}
 
