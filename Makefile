@@ -17,6 +17,9 @@ INSTALL        ?= $(shell command -v install 2>/dev/null)
 SCDOC          ?= $(shell command -v scdoc 2>/dev/null)
 SHELL          ?= /bin/sh
 CONTAINER_PROG ?= $(shell command -v docker 2>/dev/null)
+REGISTRY       ?= localhost:5001
+PLATFORM       ?= linux/amd64,linux/arm64
+BUILDX_BUILDER ?= ocb-local
 
 # Allow override for PR builds in goreleaser
 IS_PR_BUILD ?= false
@@ -79,6 +82,7 @@ BUILDHOST     := $(shell $(HOSTCMD))
 BUILDUSER     := $(shell whoami)
 CONTAINER_TAG ?= latest
 FQCN          ?= ghcr.io/openchami/$(NAME):$(CONTAINER_TAG)
+PUBLISH_IMAGE ?= $(REGISTRY)/openchami/$(NAME):$(TAG)
 LDFLAGS := -s \
 	   -X '$(IMPORT)internal/version.Version=$(VERSION)' \
 	   -X '$(IMPORT)internal/version.Tag=$(TAG)' \
@@ -120,6 +124,12 @@ container: ## Perform a multi-stage container build (accepts CONTAINER_PROG, CON
 
 .PHONY: container-multistage
 container-multistage: container ## Alias for container
+
+.PHONY: publish
+publish: ## Build and publish multi-architecture image (accepts REGISTRY, PLATFORM, BUILDX_BUILDER)
+	$(call require-command-shell,$(CONTAINER_PROG),container program "$(CONTAINER_PROG)")
+	$(CONTAINER_PROG) buildx build --builder $(BUILDX_BUILDER) --platform $(PLATFORM) \
+		-t $(PUBLISH_IMAGE) --push -f Dockerfile.build . $(CONTAINER_OPTS)
 
 .PHONY: help
 help: ## Show this help

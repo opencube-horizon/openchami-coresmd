@@ -13,6 +13,8 @@ WORKDIR /build
 
 # Use the pinned Go toolchain instead of downloading another version
 ENV GOTOOLCHAIN=local
+# Static binaries — no CGO needed (bbolt is pure Go)
+ENV CGO_ENABLED=0
 
 # Copy source code
 COPY . .
@@ -22,7 +24,7 @@ RUN go install github.com/coredhcp/coredhcp/cmds/coredhcp-generator@latest
 RUN make binaries
 
 # Stage 2: Runtime image
-FROM docker.io/chainguard/wolfi-base:latest
+FROM docker.io/library/alpine:3.23 AS runtime-base
 
 # Include curl and tini in the final image
 RUN set -ex \
@@ -31,13 +33,19 @@ RUN set -ex \
     && rm -rf /var/cache/apk/*  \
     && rm -rf /tmp/*
 
-# Download the latest ipxe binaries
+# Download boot assets on the builder platform so cross-architecture builds do
+# not need to execute the target architecture under emulation.
+FROM --platform=$BUILDPLATFORM docker.io/library/alpine:3.23 AS boot-assets
+RUN apk add --no-cache curl jq
 RUN set -ex \
     && mkdir -p /tftpboot \
-    && latest_release_url=$(curl -s https://api.github.com/repos/OpenCHAMI/ipxe-binaries/releases/latest | jq -r '.assets[] | select(.name == "ipxe.tar.gz") | .browser_download_url') \
-    && curl -L $latest_release_url -o /tmp/ipxe.tar.gz \
+    && latest_release_url=$(curl --fail --retry 3 -sS https://api.github.com/repos/OpenCHAMI/ipxe-binaries/releases/latest | jq -er '.assets[] | select(.name == "ipxe.tar.gz") | .browser_download_url') \
+    && curl --fail --retry 3 -L "$latest_release_url" -o /tmp/ipxe.tar.gz \
     && tar -xzvf /tmp/ipxe.tar.gz -C /tftpboot \
     && rm /tmp/ipxe.tar.gz
+
+FROM runtime-base AS runtime
+COPY --from=boot-assets /tftpboot /tftpboot
 
 # Copy binaries from builder
 COPY --from=builder /build/coredhcp /coredhcp
