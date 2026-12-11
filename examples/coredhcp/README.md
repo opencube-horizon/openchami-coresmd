@@ -17,6 +17,7 @@ This directory contains example CoreDHCP configurations for the CoreSMD plugin.
   - [Positional vs. Key-Value Format](#positional-vs-key-value-format)
   - [Custom Hostnames](#custom-hostnames)
   - [DHCPv4 Zero-Touch Provisioning](#dhcpv4-zero-touch-provisioning)
+  - [Dropping Unknown Clients](#dropping-unknown-clients)
 
 ## Positional vs. Key-Value Format
 
@@ -74,6 +75,7 @@ The **coresmd** plugin supports both DHCPv4 (via `server4`) and DHCPv6 (via `ser
 - IP address assignment from SMD inventory
 - Custom hostname patterns for nodes and BMCs
 - TFTP boot configuration for iPXE
+- UEFI HTTP Boot selected by each component's SMD `BootTransport`
 - Configurable lease times and cache validity
 
 ### DHCPv6 Considerations
@@ -105,6 +107,29 @@ plugins:
 ```
 
 See [coredhcp.yaml](coredhcp.yaml) for a complete example showing both DHCPv4 and DHCPv6 configurations.
+
+## Dropping Unknown Clients
+
+Set `drop_unknown=true` when CoreDHCP shares a network with another DHCP server
+that must answer clients not yet registered in SMD:
+
+```yaml
+- coresmd: |
+    svc_base_uri=https://smd.example.test
+    ipxe_uri=https://boot.example.test/bootscript
+    drop_unknown=true
+```
+
+The option applies to DHCPv4 and DHCPv6. Its default is `false`, which preserves
+the existing behavior of passing unknown clients to later CoreDHCP plugins.
+Rule-based `ignore:true` actions continue to drop matching known clients.
+
+For UEFI HTTP Boot, set `http_boot_uri` to the bootloader URL. It may contain
+`{arch}`, which expands from DHCP option 93, for example:
+
+```yaml
+http_boot_uri=http://192.0.2.10/boot-assets/ipxe-{arch}.efi
+```
 
 ## Custom Hostnames
 

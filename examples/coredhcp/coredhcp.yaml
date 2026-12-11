@@ -127,6 +127,11 @@ server4:
     #
     #     ipxe_uri=http://<ip>:8081/boot-service/bootscript
     #
+    # http_boot_uri (OPTIONAL, string)
+    #   UEFI HTTP Boot URL for components whose SMD BootTransport is "http".
+    #   The optional {arch} placeholder expands to x86_64, i386, arm64, or
+    #   arm32 according to DHCP option 93.
+    #
     # ca_cert (OPTIONAL, string)
     #   The path to a certificate authority certificate used for TLS
     #   verification when contacting SMD. This config option can be omitted if
@@ -187,6 +192,11 @@ server4:
     #   communication instead of using random high ports. This mode can be
     #   helpful for restrictive firewall environments or NAT configurations.
     #
+    # drop_unknown (OPTIONAL, boolean, default=false)
+    #   Drop requests whose MAC address is not present in SMD. Enable this when
+    #   another DHCP server must handle unknown clients and bootloop is absent.
+    #   This option applies to DHCPv4 and DHCPv6.
+    #
     # tftp_dir (OPTIONAL, string, default=/tftpboot)
     #   The filesystem path to the TFTP server root directory. If omitted, the
     #   default value will be used.
@@ -199,6 +209,7 @@ server4:
         svc_base_uri=https://foobar.openchami.cluster
         /* Boot script URI */
         ipxe_uri=http://172.16.0.253:8081/bootscript
+        http_boot_uri=http://172.16.0.253/boot-assets/ipxe-{arch}.efi
         /* OPTIONAL DHCPv4 ZTP: exact option 77 class followed by a full URL */
         /* ztp_user_class=NVOS-ZTP,https://ztp.example.test/ztp.json */
         /* OPTIONAL: path to CA trust certificate bundle */
@@ -209,6 +220,8 @@ server4:
         lease_time=1h
         /* OPTIONAL: toggle TFTP single-port mode (default false) */
         single_port=false
+        /* OPTIONAL: suppress responses to MACs absent from SMD */
+        drop_unknown=true
         /* OPTIONAL: TFTP server root directory (default /tftpboot) */
         tftp_dir=/tftpboot
         /* OPTIONAL: TFTP server listen port (default 69) */
@@ -383,7 +396,7 @@ server6:
     # All configuration keys from DHCPv4 apply:
     # - svc_base_uri, ipxe_uri, ca_cert
     # - cache_valid, lease_time
-    # - single_port, tftp_dir, tftp_port
+    # - single_port, drop_unknown, tftp_dir, tftp_port
     # - domain, rule_log, rule
     - coresmd: |
         svc_base_uri=https://foobar.openchami.cluster
@@ -392,6 +405,7 @@ server6:
         cache_valid=30s
         lease_time=1h
         single_port=false
+        drop_unknown=true
         tftp_dir=/tftpboot
         tftp_port=69
         domain=openchami.cluster
