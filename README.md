@@ -98,6 +98,11 @@ CoreSMD acts as a pull-through cache of DHCP and DNS information from SMD, ensur
 
 Take a look at [**examples/**](examples/). In there are configuration examples and documentation for both CoreDHCP and CoreDNS.
 
+When CoreDHCP runs without the `bootloop` plugin beside another DHCP server,
+configure the `coresmd` plugin with `drop_unknown=true` so requests from MAC
+addresses absent from SMD receive no CoreDHCP response. See the
+[CoreDHCP examples](examples/coredhcp/README.md#dropping-unknown-clients).
+
 ## Build
 
 The plugins in this repository can be built into CoreDHCP/CoreDNS either using a container-based approach (via the provided Dockerfile) or by statically compiling them into CoreDHCP/CoreDNS on bare metal. Additionally, this project uses [GoReleaser](https://goreleaser.com/) to automate releases and include build metadata.
